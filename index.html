@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Babylon.js Soccer Game (Single File)</title>
+  <style>
+    html, body {
+      overflow: hidden;
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background-color: #000;
+    }
+    #renderCanvas {
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+    #ui-info {
+      position: absolute;
+      top: 20px;
+      left: 20px;
+      color: white;
+      font-family: sans-serif;
+      background: rgba(0, 0, 0, 0.5);
+      padding: 10px 15px;
+      border-radius: 5px;
+      pointer-events: none;
+    }
+  </style>
+  <script src="https://cdn.babylonjs.com/babylon.js"></script>
+</head>
+<body>
+
+  <div id="ui-info">조작 방법: W, A, S, D 또는 방향키로 이동</div>
+  <canvas id="renderCanvas"></canvas>
+
+  <script type="module">
+    // CDN을 사용할 때는 BABYLON 전역 객체를 사용합니다.
+    const { Engine, Scene, FreeCamera, Vector3, HemisphericLight, MeshBuilder, StandardMaterial, Color3 } = BABYLON;
+
+    // ==========================================
+    // 1. Player 클래스 (플레이어 생성 및 조작)
+    // ==========================================
+    class Player {
+      constructor(scene) {
+        this.scene = scene;
+        this.speed = 0.15;
+        this.inputMap = {};
+        
+        this.createMesh();
+        this.setupInput();
+      }
+
+      createMesh() {
+        // 플레이어 캐릭터 (캡슐 형태, 빨간색)
+        this.mesh = MeshBuilder.CreateCapsule("player", { height: 2, radius: 0.5 }, this.scene);
+        this.mesh.position.y = 1;
+        this.mesh.position.z = -5;
+
+        const material = new StandardMaterial("playerMat", this.scene);
+        material.diffuseColor = new Color3(1, 0, 0);
+        this.mesh.material = material;
+      }
+
+      setupInput() {
+        // 키보드 입력 감지
+        this.scene.onKeyboardObservable.add((kbInfo) => {
+          switch (kbInfo.type) {
+            case BABYLON.KeyboardEventTypes.KEYDOWN:
+              this.inputMap[kbInfo.event.key.toLowerCase()] = true;
+              break;
+            case BABYLON.KeyboardEventTypes.KEYUP:
+              this.inputMap[kbInfo.event.key.toLowerCase()] = false;
+              break;
+          }
+        });
+      }
+
+      update() {
+        // 입력에 따른 이동 처리 (WASD 및 방향키 대응)
+        if (this.inputMap["w"] || this.inputMap["arrowup"]) {
+          this.mesh.position.z += this.speed;
+        }
+        if (this.inputMap["s"] || this.inputMap["arrowdown"]) {
+          this.mesh.position.z -= this.speed;
+        }
+        if (this.inputMap["a"] || this.inputMap["arrowleft"]) {
+          this.mesh.position.x -= this.speed;
+        }
+        if (this.inputMap["d"] || this.inputMap["arrowright"]) {
+          this.mesh.position.x += this.speed;
+        }
+      }
+    }
+
+    // ==========================================
+    // 2. Game 클래스 (게임 메인 루프 및 환경 설정)
+    // ==========================================
+    class Game {
+      constructor(canvas) {
+        this.canvas = canvas;
+        this.engine = new Engine(this.canvas, true);
+        this.scene = new Scene(this.engine);
+        
+        this.initScene();
+        this.createField();
+        this.createBall();
+        this.player = new Player(this.scene);
+      }
+
+      initScene() {
+        // 카메라 설정 (위에서 경기장을 내려다보는 탑다운/쿼터뷰)
+        this.camera = new FreeCamera("camera1", new Vector3(0, 15, -20), this.scene);
+        this.camera.setTarget(new Vector3(0, 0, 0));
+        
+        // 전체적인 광원 설정
+        this.light = new HemisphericLight("light", new Vector3(0, 1, 0), this.scene);
+        this.light.intensity = 0.8;
+      }
+
+      createField() {
+        // 초록색 잔디 경기장 바닥
+        const field = MeshBuilder.CreateGround("soccerField", { width: 30, height: 40 }, this.scene);
+        const fieldMat = new StandardMaterial("fieldMat", this.scene);
+        fieldMat.diffuseColor = new Color3(0.1, 0.6, 0.2);
+        field.material = fieldMat;
+      }
+
+      createBall() {
+        // 축구공 (흰색 구체)
+        this.ball = MeshBuilder.CreateSphere("soccerBall", { diameter: 0.8 }, this.scene);
+        this.ball.position.y = 0.4;
+        this.ball.position.z = 0;
+
+        const ballMat = new StandardMaterial("ballMat", this.scene);
+        ballMat.diffuseColor = new Color3(1, 1, 1);
+        this.ball.material = ballMat;
+      }
+
+      checkCollision() {
+        // 플레이어와 축구공 사이의 단순 원형 충돌 판정
+        const playerPos = this.player.mesh.position;
+        const ballPos = this.ball.position;
+        
+        const distance = Vector3.Distance(playerPos, ballPos);
+        
+        // 플레이어 반지름(0.5) + 공 반지름(0.4) = 0.9보다 가까워지면 충돌
+        if (distance < 0.9) {
+          // 플레이어에서 공을 바라보는 방향 벡터 계산
+          const direction = ballPos.subtract(playerPos).normalize();
+          // 공을 진행 방향으로 밀어내기
+          this.ball.position.addInPlace(direction.scale(0.18));
+        }
+      }
+
+      start() {
+        // 매 프레임마다 화면을 그리는 렌더 루프
+        this.engine.runRenderLoop(() => {
+          this.player.update();
+          this.checkCollision();
+          this.scene.render();
+        });
+
+        // 브라우저 창 크기가 바뀔 때 대응
+        window.addEventListener('resize', () => {
+          this.engine.resize();
+        });
+      }
+    }
+
+    // ==========================================
+    // 3. 게임 실행 실행부
+    // ==========================================
+    window.addEventListener('DOMContentLoaded', () => {
+      const canvas = document.getElementById('renderCanvas');
+      const game = new Game(canvas);
+      game.start();
+    });
+  </script>
+</body>
+</html>
